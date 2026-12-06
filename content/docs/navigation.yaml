@@ -1561,12 +1561,12 @@
             - title: Deploy
               items:
                 - title: Cloudflare
-                  slug: guides/cloudflare-pages
+                  slug: guides/cloudflare-workers
                   items:
-                    - title: Cloudflare Pages
-                      slug: guides/cloudflare-pages
                     - title: Cloudflare Workers
                       slug: guides/cloudflare-workers
+                    - title: Cloudflare Pages
+                      slug: guides/cloudflare-pages
                 - title: Fly.io
                   slug: guides/fly
                 - title: Heroku
