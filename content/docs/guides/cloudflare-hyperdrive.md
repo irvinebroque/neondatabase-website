@@ -7,21 +7,22 @@ summary: >-
   Cloudflare Workers by routing requests through a globally distributed
   connection pool, reducing per-request connection latency for serverless
   workloads. Use this guide when you need to connect a Workers application
-  (node-postgres or postgres.js) to Neon via Hyperdrive, including Wrangler
-  binding setup and worker placement by region. Covers the sslmode=disable
-  behavior in Hyperdrive local connection strings and how to test with
-  wrangler dev --remote.
+  (node-postgres or postgres.js) to Neon via Hyperdrive using the cf CLI and
+  cloudflare.config.ts, including typed Hyperdrive binding setup and Worker
+  placement by region. Covers the sslmode=disable behavior in Hyperdrive local
+  connection strings and local development with dev.connectionString or remote
+  bindings.
 enableTableOfContents: true
 redirectFrom:
   - /docs/guides/hyperdrive
-updatedOn: '2026-12-03T16:44:36.171Z'
+updatedOn: '2026-12-06T23:45:00.000Z'
 ---
 
-[Cloudflare Hyperdrive](https://developers.cloudflare.com/hyperdrive/) is a serverless application that proxies queries to your database and accelerates them. It works by maintaining a globally distributed pool of database connections, and routing queries to the closest available connection.
+[Cloudflare Hyperdrive](https://developers.cloudflare.com/hyperdrive/) is a serverless service that proxies queries to your database and accelerates them. It works by maintaining a globally distributed pool of database connections, and routing queries to the closest available connection.
 
 This is specifically useful for serverless applications that cannot maintain a persistent database connection and need to establish a new connection for each request. Hyperdrive can significantly reduce the latency of these queries for your application users.
 
-This guide demonstrates how to configure a Hyperdrive service to connect to your Lakebase Postgres database. It demonstrates how to implement a regular `Workers` application that connects to Neon directly and then replace that connection with a `Hyperdrive` connection to achieve performance improvements.
+This guide demonstrates how to configure a Hyperdrive service to connect to your Lakebase Postgres database. It walks through creating a Workers application that connects to Neon directly and then switching that connection to Hyperdrive for improved performance.
 
 ## Prerequisites
 
@@ -29,11 +30,17 @@ To follow along with this guide, you need:
 
 - A Neon account. If you do not have one, sign up at [Neon](https://neon.tech). Your Neon project comes with a ready-to-use Postgres database named `neondb`. We'll use this database in the following examples.
 
-- A Cloudflare account. If you do not have one, sign up for [Cloudflare Workers](https://workers.cloudflare.com/) to get started.
+- A Cloudflare account. If you do not have one, sign up for [Cloudflare Workers](https://developers.cloudflare.com/workers/) to get started.
 
   **NOTE**: Hyperdrive is included in both the Workers Free and Paid plans. The Free plan has a daily limit on Hyperdrive database queries. The Paid plan has no query limit.
 
-- [Node.js](https://nodejs.org/) and [npm](https://www.npmjs.com/) installed on your local machine. We'll use Node.js to build and deploy our Workers application.
+- [Node.js](https://nodejs.org/) (v22.18 or later) and [npm](https://www.npmjs.com/) installed on your local machine.
+
+- The [Cloudflare CLI (`cf`)](https://developers.cloudflare.com/cf/get-started/) installed globally:
+
+  ```bash
+  npm install --global cf
+  ```
 
 ## Setting up your Neon database
 
@@ -47,9 +54,9 @@ To follow along with this guide, you need:
 
    ```sql
    CREATE TABLE books_to_read (
-    id SERIAL PRIMARY KEY,
-    title TEXT,
-    author TEXT
+       id SERIAL PRIMARY KEY,
+       title TEXT,
+       author TEXT
    );
    ```
 
@@ -80,45 +87,37 @@ Keep your connection string handy for later use.
 
 ### Create a new Worker project
 
-Run the following command in a terminal window to set up a new Cloudflare Workers project:
+Run `cf init` to scaffold a new TypeScript Worker project:
 
 ```bash
-npm create cloudflare@latest
+cf init neon-hyperdrive-guide
+cd neon-hyperdrive-guide
 ```
 
-This initiates an interactive CLI prompt to generate a new project. To follow along with this guide, you can use the following settings:
+`cf init` creates a [`cloudflare.config.ts`](https://developers.cloudflare.com/cf/projects/cloudflare-config/) file, installs dependencies, and generates binding types in `.cloudflare/types/index.d.ts`.
 
-```bash
-├ In which directory do you want to create your application?
-│ type neon-hyperdrive-guide
-│
-├ What would you like to start with?
-│ select "Hello World example"
-│
-├ Which template would you like to use?
-│ select "Worker only"
-│
-├ Which language do you want to use?
-│ select "TypeScript"
-```
+To enable Node.js APIs needed by Postgres drivers and declare a `DATABASE_URL` secret for our initial direct-connection test, update `cloudflare.config.ts`:
 
-When asked if you want to deploy your application, select `no`. We'll develop and test the application locally before deploying it to the Cloudflare Workers platform.
+```ts filename="cloudflare.config.ts"
+import { bindings, defineConfig } from 'cf/config';
+import * as entrypoint from './src/index.ts' with { type: 'cf-worker' };
 
-The `create-cloudflare` CLI also installs the `Wrangler` tool to manage the full workflow of testing and managing your Worker applications. To emulate the Node environment in the Workers runtime, update the `wrangler.jsonc` file that the CLI creates so it looks like this:
-
-```jsonc filename="wrangler.jsonc"
-{
-  "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "with-hyperdrive",
-  "main": "src/index.ts",
-  "compatibility_date": "2024-12-05",
-  "compatibility_flags": ["nodejs_compat"]
-}
+export default defineConfig({
+  worker: {
+    name: 'neon-hyperdrive-guide',
+    compatibilityDate: '2026-11-27',
+    compatibilityFlags: ['nodejs_compat'],
+    entrypoint,
+    env: {
+      DATABASE_URL: bindings.secret(),
+    },
+  },
+});
 ```
 
 ### Implement the Worker script
 
-Navigate to the project directory and run the following command:
+Install your preferred Postgres driver:
 
 <CodeTabs reverse={true} labels={["node-postgres", "postgres.js"]}>
 
@@ -133,60 +132,60 @@ npm install postgres
 
 </CodeTabs>
 
-Now, you can update the `src/index.ts` file in the project directory with the following code:
+Now update `src/index.ts` in the project directory with the following code:
 
 <CodeTabs reverse={true} labels={["node-postgres", "postgres.js"]}>
 
-```javascript
-import pkg from 'pg';
-
-const { Client } = pkg;
+```ts filename="src/index.ts"
+import { Client } from 'pg';
 
 export default {
-  async fetch(request, env, ctx) {
+  async fetch(_request, env, ctx) {
     const client = new Client({ connectionString: env.DATABASE_URL });
     await client.connect();
     const { rows } = await client.query('SELECT * FROM books_to_read');
-    return new Response(JSON.stringify(rows));
+    ctx.waitUntil(client.end());
+    return Response.json(rows);
   },
-};
+} satisfies ExportedHandler<Env>;
 ```
 
-```javascript
+```ts filename="src/index.ts"
 import postgres from 'postgres';
 
 export default {
-  async fetch(request, env, ctx) {
+  async fetch(_request, env, ctx) {
     const sql = postgres(env.DATABASE_URL);
     const rows = await sql`SELECT * FROM books_to_read`;
-    return new Response(JSON.stringify(rows));
+    ctx.waitUntil(sql.end());
+    return Response.json(rows);
   },
-};
+} satisfies ExportedHandler<Env>;
 ```
 
 </CodeTabs>
 
-The `fetch` handler defined above gets called when the worker receives an HTTP request. It will query the Neon database to fetch the full list of books in our to-read list.
+The `fetch` handler gets called when the Worker receives an HTTP request and queries the Neon database for the list of books.
 
-### Test the worker application locally
+### Test the Worker locally
 
-First, you need to configure the `DATABASE_URL` environment variable to point to the Neon database. You can do this by creating a `.dev.vars` file at the root of the project directory with the following content:
+First, configure the `DATABASE_URL` secret for local development by creating a `.dev.vars` file at the root of the project directory:
 
-```text
+```text filename=".dev.vars"
 DATABASE_URL=YOUR_NEON_CONNECTION_STRING
 ```
 
 <Admonition type="note">
-If you use Postgres.js 4, remove `channel_binding=require` from `DATABASE_URL` in `.dev.vars`. Keep `sslmode=require`. With the parameter in place, `wrangler dev` fails with `CONNECTION_CLOSED`. node-postgres works with the full string.
+If you use Postgres.js 4, remove `channel_binding=require` from `DATABASE_URL` in `.dev.vars`. Keep `sslmode=require`. With the parameter in place, local connections fail with `CONNECTION_CLOSED`. node-postgres works with the full string.
 </Admonition>
 
-Now, to test the worker application locally, you can use the `wrangler` CLI which comes with the Cloudflare project setup.
+Start the local development server:
 
 ```bash
-npx wrangler dev
+cf dev
 ```
 
-This command starts a local server and simulates the Cloudflare Workers environment. You can visit the printed URL in your browser to test the worker application. It should return a JSON response with the list of books from the `books_to_read` table.
+Visit the printed URL (by default `http://localhost:5173`) in your browser to test the Worker. It returns a JSON response with the list of books from the `books_to_read` table.
 
 ## Setting up Cloudflare Hyperdrive
 
@@ -194,64 +193,95 @@ With our Workers application able to query the database, we will now set up Clou
 
 ### Create a new Hyperdrive service
 
-You can use the `Wrangler` CLI to create a new Hyperdrive service, using your Neon database connection string from earlier:
+Sign in to Cloudflare if you haven't already:
 
 ```bash
-npx wrangler hyperdrive create neon-guide-drive --connection-string="$NEON_DATABASE_CONNECTION_STRING"
+cf auth login
 ```
 
-This command creates a new Hyperdrive service named `neon-guide-drive` and outputs its configuration details. Copy the `id` field from the output, which we will use next.
+Create a new Hyperdrive configuration using your direct Neon database connection details:
+
+```bash
+cf hyperdrive create \
+  --name neon-guide-drive \
+  --origin-scheme postgres \
+  --origin-host ep-cool-darkness-123456.us-east-2.aws.neon.tech \
+  --origin-port 5432 \
+  --origin-database neondb \
+  --origin-user neondb_owner \
+  --origin-password "<PASSWORD>"
+```
+
+This command creates a Hyperdrive configuration named `neon-guide-drive` and outputs JSON containing its `id`. Copy the `id` field for the next step.
 
 ### Bind the Worker project to Hyperdrive
 
-Cloudflare workers uses `Bindings` to interact with other resources on the Cloudflare platform. We will update the `wrangler.toml` file in the project directory to bind our Worker project to the Hyperdrive service.
+Cloudflare Workers uses bindings to connect to Cloudflare resources. Update `cloudflare.config.ts` to replace `DATABASE_URL` with a typed `HYPERDRIVE` binding using `bindings.hyperdrive()`:
 
-Add the following to the `hyperdrive` array in the `wrangler.jsonc` file. This lets us access the Hyperdrive service from our Worker application using the `HYPERDRIVE` binding. Replace the `id` value with the ID from the previous step.
+```ts filename="cloudflare.config.ts" shouldWrap
+import { bindings, defineConfig } from 'cf/config';
+import * as entrypoint from './src/index.ts' with { type: 'cf-worker' };
 
-```jsonc filename="wrangler.jsonc"
-"hyperdrive": [
-  {
-    "binding": "HYPERDRIVE",
-    "id": "<your-hyperdrive-id>"
-  }
-]
+export default defineConfig({
+  worker: {
+    name: 'neon-hyperdrive-guide',
+    compatibilityDate: '2026-11-27',
+    compatibilityFlags: ['nodejs_compat'],
+    entrypoint,
+    env: {
+      HYPERDRIVE: bindings.hyperdrive({
+        id: '<your-hyperdrive-id>',
+        dev: {
+          connectionString:
+            'postgresql://neondb_owner:AbC123dEf@ep-cool-darkness-123456.us-east-2.aws.neon.tech/neondb?sslmode=require&channel_binding=require',
+        },
+      }),
+    },
+  },
+});
 ```
 
 <Admonition type="note">
-After you add the binding, `wrangler dev` needs a local connection string for the binding. Add `localConnectionString` to the `hyperdrive` entry, using your Neon connection string with `sslmode=require`. You can also set the `CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE` environment variable instead. Without one of these, `wrangler dev` stops with an error about a local Postgres connection string.
+Local development with `cf dev` requires `dev.connectionString` on `bindings.hyperdrive()` using your Neon connection string with `sslmode=require` (or `dev: { remote: true }` to connect through your remote Hyperdrive configuration). Without it, `cf dev` stops with an error indicating that `dev.connectionString` is required. Avoid committing database credentials to version control.
 </Admonition>
+
+Regenerate TypeScript types so `env.HYPERDRIVE` is available on `Env`:
+
+```bash
+cf workers types
+```
 
 ### Update the Worker script to use Hyperdrive
 
-Now, you can update the `src/index.ts` file in the project directory to query the database, through the Hyperdrive service.
+Update `src/index.ts` to query the database through the `HYPERDRIVE` binding:
 
 <CodeTabs reverse={true} labels={["node-postgres", "postgres.js"]}>
 
-```javascript
-import pkg from 'pg';
-
-const { Client } = pkg;
+```ts filename="src/index.ts"
+import { Client } from 'pg';
 
 export default {
-  async fetch(request, env, ctx) {
+  async fetch(_request, env, ctx) {
     const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
     await client.connect();
     const { rows } = await client.query('SELECT * FROM books_to_read');
-    return new Response(JSON.stringify(rows));
+    ctx.waitUntil(client.end());
+    return Response.json(rows);
   },
-};
+} satisfies ExportedHandler<Env>;
 ```
 
-```javascript
+```ts filename="src/index.ts"
 import postgres from 'postgres';
 
 export default {
-  async fetch(request, env, ctx) {
+  async fetch(_request, env, ctx) {
     const sql = postgres(env.HYPERDRIVE.connectionString);
     const rows = await sql`SELECT * FROM books_to_read`;
-    return new Response(JSON.stringify(rows));
+    ctx.waitUntil(sql.end());
+    return Response.json(rows);
   },
-};
+} satisfies ExportedHandler<Env>;
 ```
 
 </CodeTabs>
@@ -260,35 +290,45 @@ export default {
 
 By default, Workers run in the data center closest to where the request was received. If your Worker makes multiple round trips to your database, you can reduce latency by placing the Worker closer to your database instead.
 
-You can specify the cloud region where your database is hosted by adding a `placement` property to your `wrangler.jsonc`. For example, if your database is in AWS US East 1:
+Specify the cloud region where your database is hosted by adding `placement` under `worker` in `cloudflare.config.ts`. For example, if your database is in AWS US East 1:
 
-```jsonc filename="wrangler.jsonc"
-"placement": {
-  "region": "aws:us-east-1"
-}
+```ts filename="cloudflare.config.ts"
+placement: {
+  region: 'aws:us-east-1',
+},
 ```
 
 Or if your database is in Azure Germany West Central:
 
-```jsonc filename="wrangler.jsonc"
-"placement": {
-  "region": "azure:germanywestcentral"
-}
+```ts filename="cloudflare.config.ts"
+placement: {
+  region: 'azure:germanywestcentral',
+},
 ```
 
 ### Deploy the updated Worker
 
-Now that we have updated the Worker script to use the Hyperdrive service, we can deploy the updated Worker to the Cloudflare Workers platform:
+Deploy the updated Worker to Cloudflare Workers:
 
 ```bash
-npx wrangler deploy
+cf deploy
 ```
 
-This command uploads the updated Worker script to the Cloudflare Workers platform and makes it available at a public URL. You can visit the URL in your browser to test that the application works.
+`cf deploy` builds and uploads the Worker and prints its public `workers.dev` URL. Visit that URL in your browser to test that the application works.
 
 ## Removing the example application and Neon project
 
-To delete your Worker project, you can use the Cloudflare dashboard or run `wrangler delete` from your project directory, specifying your project name. Refer to the [Wrangler documentation](https://developers.cloudflare.com/workers/wrangler/commands/#delete-3) for more details.
+To delete your Worker project, use the Cloudflare dashboard or run:
+
+```bash
+cf workers delete neon-hyperdrive-guide
+```
+
+Delete the Hyperdrive configuration using its ID:
+
+```bash
+cf hyperdrive delete <HYPERDRIVE_ID>
+```
 
 To delete your Neon project, follow the steps outlined in the Neon documentation under [Delete a project](/docs/manage/projects#delete-a-project).
 
@@ -323,13 +363,14 @@ Hyperdrive → Neon Database (SSL enabled)
 
 This setup works in production. But for local development, libraries like Postgres.js may still reject the connection due to the local `sslmode=disable`.
 
-For local development, keep `sslmode=require` in the local connection string, as shown in the local test steps above. You can also run `wrangler dev --remote` to test against your deployed Hyperdrive configuration in Cloudflare's network.
+For local development, keep `sslmode=require` in `dev.connectionString`, as shown in the setup steps above. You can also set `dev: { remote: true }` on `bindings.hyperdrive()` to test against your deployed Hyperdrive configuration in Cloudflare's network.
 
 ## Resources
 
-- [Cloudflare Workers](https://workers.cloudflare.com/)
+- [Cloudflare Workers](https://developers.cloudflare.com/workers/)
+- [Cloudflare CLI (`cf`)](https://developers.cloudflare.com/cf/)
+- [`cloudflare.config.ts` reference](https://developers.cloudflare.com/cf/projects/cloudflare-config/)
 - [Cloudflare Hyperdrive](https://developers.cloudflare.com/hyperdrive/)
-- [Wrangler CLI](https://developers.cloudflare.com/workers/wrangler/)
 - [Neon vs Cloudflare D1](/guides/neon-vs-cloudflare-d1)
 - [Neon](https://neon.tech)
 
