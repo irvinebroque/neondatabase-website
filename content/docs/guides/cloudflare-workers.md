@@ -11,7 +11,7 @@ summary: >-
   Postgres and needs to choose between Hyperdrive's connection pooling and the
   serverless driver's lightweight setup.
 enableTableOfContents: true
-updatedOn: '2026-12-06T23:45:00.000Z'
+updatedOn: '2026-12-15T09:24:32.426Z'
 ---
 
 [Cloudflare Workers](https://developers.cloudflare.com/workers/) is a serverless platform allowing you to deploy your applications globally across Cloudflare's network. It supports running JavaScript, TypeScript, WebAssembly, and [static assets](https://developers.cloudflare.com/workers/static-assets/) from a single project, making it a great choice for high-performance, low-latency web applications.
@@ -31,11 +31,11 @@ To follow along with this guide, you will need:
 
 - A Neon account. If you do not have one, sign up at [Neon](https://neon.tech). Your Neon project comes with a ready-to-use Postgres database named `neondb`. We'll use this database in the following examples.
 - A Cloudflare account. If you do not have one, sign up at [Cloudflare](https://dash.cloudflare.com/) to get started.
-- [Node.js](https://nodejs.org/) (v22.18 or later) and [npm](https://www.npmjs.com/) installed on your local machine.
+- The latest patch of a supported [Node.js LTS](https://nodejs.org/) release and [npm](https://www.npmjs.com/) installed on your local machine.
 - The [Cloudflare CLI (`cf`)](https://developers.cloudflare.com/cf/get-started/) installed globally:
 
   ```bash
-  npm install --global cf
+  npm install --global cf@latest
   ```
 
 ## Setting up your Neon database
@@ -346,21 +346,18 @@ cf auth login
   cf deploy
   ```
 
-- **If you used the Neon serverless driver**, supply your `DATABASE_URL` secret on the initial deployment with `--secrets-file`:
+- **If you used the Neon serverless driver**, put only your production `DATABASE_URL` in a Git-ignored `.env.production` file and upload it on the first deployment:
 
   ```bash
-  cf deploy --secrets-file .dev.vars
+  cf deploy --secrets-file .env.production
   ```
 
-  Because `DATABASE_URL` is declared via `bindings.secret()`, `cf deploy` requires it to be provided when creating the Worker for the first time. You can pass `.dev.vars` or a dedicated production secrets file (such as `.env.production`). For subsequent deployments, run `cf deploy`.
+  Because `DATABASE_URL` is declared via `bindings.secret()`, `cf deploy` requires it to be provided when creating the Worker for the first time. For subsequent deployments, run `cf deploy`.
 
-  To update or rotate `DATABASE_URL` later on an existing Worker without redeploying, run:
+  To update or rotate `DATABASE_URL` later on an existing Worker, run this command and enter the new value when prompted:
 
   ```bash
-  cf workers secrets update DATABASE_URL \
-    --worker my-neon-worker \
-    --type secret_text \
-    --text "YOUR_NEON_CONNECTION_STRING"
+  cf workers secrets update DATABASE_URL --worker my-neon-worker
   ```
 
 `cf deploy` builds your project, uploads the Worker, and prints its `workers.dev` URL. Visit that URL in your browser or query it with `curl` to verify your deployment.
@@ -369,13 +366,13 @@ cf auth login
 
 You can serve a frontend and Neon-backed API routes from the same Worker using [Workers Static Assets](https://developers.cloudflare.com/workers/static-assets/) and the [Cloudflare Vite plugin](https://developers.cloudflare.com/workers/vite-plugin/).
 
-If you already have a Vite or full-stack web application (such as React, SvelteKit, or React Router), run `cf init .` in the project directory:
+For a supported Vite or full-stack app (such as React, SvelteKit, or React Router) without a Cloudflare configuration file, install its dependencies and run:
 
 ```bash
 cf init .
 ```
 
-`cf` detects your framework, installs `cf` and `@cloudflare/vite-plugin`, wires the plugin into `vite.config.ts`, and generates `cloudflare.config.ts`. From there, add your `HYPERDRIVE` or `DATABASE_URL` binding in `cloudflare.config.ts` and deploy with `cf deploy` — or connect your Git repository with [Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/) for automatic deployments on push.
+`cf` detects the framework, configures the build, and generates `cloudflare.config.ts`. Add your `HYPERDRIVE` or `DATABASE_URL` binding there and follow the deployment steps above. You can also connect your Git repository with [Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/) for automatic deployments on push.
 
 ## Removing the example application and Neon project
 

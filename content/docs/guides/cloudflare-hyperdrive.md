@@ -15,7 +15,7 @@ summary: >-
 enableTableOfContents: true
 redirectFrom:
   - /docs/guides/hyperdrive
-updatedOn: '2026-12-06T23:45:00.000Z'
+updatedOn: '2026-12-15T09:24:32.426Z'
 ---
 
 [Cloudflare Hyperdrive](https://developers.cloudflare.com/hyperdrive/) is a serverless service that proxies queries to your database and accelerates them. It works by maintaining a globally distributed pool of database connections, and routing queries to the closest available connection.
@@ -34,12 +34,12 @@ To follow along with this guide, you need:
 
   **NOTE**: Hyperdrive is included in both the Workers Free and Paid plans. The Free plan has a daily limit on Hyperdrive database queries. The Paid plan has no query limit.
 
-- [Node.js](https://nodejs.org/) (v22.18 or later) and [npm](https://www.npmjs.com/) installed on your local machine.
+- The latest patch of a supported [Node.js LTS](https://nodejs.org/) release and [npm](https://www.npmjs.com/) installed on your local machine.
 
 - The [Cloudflare CLI (`cf`)](https://developers.cloudflare.com/cf/get-started/) installed globally:
 
   ```bash
-  npm install --global cf
+  npm install --global cf@latest
   ```
 
 ## Setting up your Neon database
