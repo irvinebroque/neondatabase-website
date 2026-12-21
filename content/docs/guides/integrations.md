@@ -82,6 +82,8 @@ updatedOn: '2026-12-06T23:45:00.000Z'
 
 <TechCards>
 
+<a href="/docs/guides/resend" title="Resend" description="Send Managed Better Auth and app emails, store email events, and receive email with Resend" icon="resend"></a>
+
 <a href="/docs/guides/loops" title="Loops" description="Send Managed Better Auth emails and sync users with Loops" icon="loops"></a>
 
 <a href="/docs/guides/autosend" title="AutoSend" description="Send emails, start automations, and store email events with AutoSend" icon="autosend"></a>

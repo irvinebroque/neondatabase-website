@@ -8,7 +8,7 @@ summary: >-
 enableTableOfContents: true
 redirectFrom:
   - /docs/ai/ai-gateway
-updatedOn: '2026-12-02T20:41:12.576Z'
+updatedOn: '2026-12-18T16:21:51.254Z'
 layout: wide
 hideCopyPage: true
 ---
@@ -47,11 +47,17 @@ For full request paths and when to prefer each endpoint, see [Which endpoint to 
 
 <a href="/docs/ai-gateway/models" description="Endpoints, model IDs, rate limits, pricing, and provider terms." icon="database">Model reference</a>
 
-<a href="/docs/ai-gateway/chat-completions" description="Use the OpenAI-compatible endpoint with any model in the catalog." icon="code">Chat completions</a>
+<a href="/docs/ai-gateway/chat-completions" description="Use the OpenAI-compatible endpoint with most models in the catalog." icon="code">Chat completions</a>
 
 <a href="/docs/ai-gateway/embeddings" description="Turn text into vectors for search with the OpenAI-compatible embeddings endpoint." icon="database">Embeddings</a>
 
 <a href="/docs/ai-gateway/decisions" description="Ask yes/no, choice, and score questions about text and get back probabilities." icon="code">Decisions</a>
+
+<a href="/docs/ai-gateway/recipes/search-grounding" description="Answer with current sources using Gemini Google Search and OpenAI web search." icon="search">Search grounding</a>
+
+<a href="/docs/ai-gateway/recipes/image-generation" description="Generate images with OpenAI Responses and Google Gemini image models." icon="sparkle">Image generation</a>
+
+<a href="/docs/ai-gateway/recipes" description="Browse multi-SDK recipes for tool calling, structured output, fallback, multimodal input, and more." icon="wrench">Recipes</a>
 
 <a href="/docs/ai-gateway/authentication" description="Understand how Neon credentials work with AI Gateway." icon="lock-landscape">Authentication</a>
 
@@ -74,5 +80,16 @@ neon bootstrap --template ai-sdk
 ```bash
 neon bootstrap --template mastra
 ```
+
+## Use AI Gateway with your coding agent
+
+You can also run your coding agent through Neon AI Gateway. Claude Code, Codex, Cline, and OpenCode can send their model requests to the gateway with a Neon credential, so you don't need separate provider API keys for them. The [prepaid balance](/docs/ai-gateway/prepaid-credits) belongs to your Neon organization, so your agent's usage and your app's AI usage draw on the same balance when their projects are in the same organization.
+
+Each agent reaches only the models its endpoint serves. Claude Code runs Claude models only, and Codex runs GPT models only. Cline and OpenCode can use models from several providers. Each agent gets its own credential, which you can rotate or revoke with the Neon CLI without affecting your app's credentials. These guides set up each agent:
+
+- [Use Claude Code with Neon AI Gateway](/guides/claude-code-neon-ai-gateway)
+- [Use OpenAI Codex CLI with Neon AI Gateway](/guides/codex-neon-ai-gateway)
+- [Use Cline with Neon AI Gateway](/guides/cline-neon-ai-gateway)
+- [Use OpenCode V2 and V1 with Neon AI Gateway](/guides/opencode-neon-ai-gateway)
 
 <NeedHelp/>
